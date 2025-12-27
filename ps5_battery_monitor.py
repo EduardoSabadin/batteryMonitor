@@ -146,17 +146,25 @@ class OverlayWindow(QWidget):
     
     def init_ui(self):
         """Initialize the overlay window"""
-        # Make window frameless and always on top
-        self.setWindowFlags(
+        # Make window frameless and always on top with stronger flags
+        self.base_flags = (
             Qt.WindowStaysOnTopHint |
             Qt.FramelessWindowHint |
-            Qt.Tool
+            Qt.Tool |
+            Qt.X11BypassWindowManagerHint  # Helps on Linux
         )
+        self.setWindowFlags(self.base_flags)
         
         # Make background transparent
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)  # Make it click-through
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        
+        # Timer to periodically force window to top (for fullscreen games)
+        self.top_timer = QTimer()
+        self.top_timer.timeout.connect(self.force_to_top)
+        self.top_timer.start(500)  # Every 500ms for better fullscreen support
         
         # Create main layout
         layout = QVBoxLayout(self)
@@ -234,21 +242,41 @@ class OverlayWindow(QWidget):
     
     def position_window(self):
         """Position the window based on settings"""
-        # Check if custom position exists
-        custom_x = self.settings.get("overlay_custom_x")
-        custom_y = self.settings.get("overlay_custom_y")
+        screen = QApplication.primaryScreen().geometry()
         
-        if custom_x is not None and custom_y is not None:
-            self.move(custom_x, custom_y)
+        # Check if custom position exists (as percentage)
+        custom_x_pct = self.settings.get("overlay_custom_x_pct")
+        custom_y_pct = self.settings.get("overlay_custom_y_pct")
+        
+        if custom_x_pct is not None and custom_y_pct is not None:
+            # Convert percentage to absolute position
+            x = int(screen.width() * custom_x_pct)
+            y = int(screen.height() * custom_y_pct)
+            self.move(x, y)
         else:
-            # Default to top-right corner
-            screen = QApplication.primaryScreen().geometry()
-            margin = 20
-            width = 150
-            height = 50
-            x = screen.width() - width - margin
-            y = margin
-            self.setGeometry(x, y, width, height)
+            # Check for old absolute position settings (migrate them)
+            custom_x = self.settings.get("overlay_custom_x")
+            custom_y = self.settings.get("overlay_custom_y")
+            
+            if custom_x is not None and custom_y is not None:
+                # Migrate old absolute positions to percentages
+                x_pct = custom_x / screen.width() if screen.width() > 0 else 0.8
+                y_pct = custom_y / screen.height() if screen.height() > 0 else 0.05
+                self.settings.set("overlay_custom_x_pct", x_pct)
+                self.settings.set("overlay_custom_y_pct", y_pct)
+                # Remove old settings
+                self.settings.settings.pop("overlay_custom_x", None)
+                self.settings.settings.pop("overlay_custom_y", None)
+                self.settings.save()
+                self.move(custom_x, custom_y)
+            else:
+                # Default to top-right corner
+                margin = 20
+                width = 150
+                height = 50
+                x = screen.width() - width - margin
+                y = margin
+                self.setGeometry(x, y, width, height)
     
     def update_battery(self, controllers_count, battery_levels, is_wireless=None):
         """Update battery display"""
@@ -318,6 +346,7 @@ class OverlayWindow(QWidget):
         # Force window to top and ensure it's visible
         self.raise_()
         self.show()
+        self.force_to_top()  # Ensure window stays on top, even over fullscreen
         self.update()  # Force repaint
     
     def check_low_battery(self):
@@ -381,38 +410,157 @@ class OverlayWindow(QWidget):
     
     def enable_edit_mode(self):
         """Enable position editing mode"""
+        print("Entering edit mode")  # Debug
         self.edit_mode = True
-        self.setAttribute(Qt.WA_TransparentForMouseEvents, False)  # Make clickable
-        self.update_battery(self.controller_count, self.battery_levels)
+        
+        # Stop the top timer temporarily
+        self.top_timer.stop()
+        
+        # Remove all flags that prevent interaction
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+        
+        # Completely reset window flags for edit mode
+        self.setWindowFlags(
+            Qt.Window |  # Normal window
+            Qt.FramelessWindowHint |
+            Qt.WindowStaysOnTopHint
+        )
+        
+        # Remove Windows extended styles that block input
+        if platform.system() == 'Windows':
+            try:
+                import ctypes
+                GWL_EXSTYLE = -20
+                hwnd = int(self.winId())
+                # Get current style and remove transparent/noactivate flags
+                current_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                WS_EX_TRANSPARENT = 0x00000020
+                WS_EX_NOACTIVATE = 0x08000000
+                new_style = current_style & ~WS_EX_TRANSPARENT & ~WS_EX_NOACTIVATE
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
+                print(f"Windows style changed from {current_style:08x} to {new_style:08x}")
+            except Exception as e:
+                print(f"Failed to change window style: {e}")
+        
+        # Add a visible border for edit mode
+        self.setStyleSheet(self.label.styleSheet() + "; border: 3px dashed yellow;")
+        
+        # Update and show
+        self.show()
         self.raise_()
+        self.activateWindow()
+        self.setFocus()
+        print("Edit mode enabled, window should be draggable now")  # Debug
     
     def mousePressEvent(self, event):
         """Handle mouse press for dragging"""
+        print(f"Mouse press: edit_mode={self.edit_mode}, button={event.button()}")  # Debug
         if self.edit_mode and event.button() == Qt.LeftButton:
             self.drag_position = event.globalPos() - self.frameGeometry().topLeft()
+            print(f"Drag started at {self.drag_position}")  # Debug
             event.accept()
+        else:
+            event.ignore()
     
     def mouseMoveEvent(self, event):
         """Handle mouse move for dragging"""
         if self.edit_mode and event.buttons() == Qt.LeftButton and self.drag_position:
-            self.move(event.globalPos() - self.drag_position)
+            new_pos = event.globalPos() - self.drag_position
+            self.move(new_pos)
+            print(f"Moving to {new_pos}")  # Debug
             event.accept()
+        else:
+            event.ignore()
     
     def mouseReleaseEvent(self, event):
         """Handle mouse release - auto-save position and exit edit mode"""
+        print(f"Mouse release: edit_mode={self.edit_mode}")  # Debug
         if self.edit_mode and event.button() == Qt.LeftButton:
-            # Save position
+            # Save position as percentage of screen size
             pos = self.pos()
-            self.settings.set("overlay_custom_x", pos.x())
-            self.settings.set("overlay_custom_y", pos.y())
+            screen = QApplication.primaryScreen().geometry()
+            
+            # Calculate percentage position
+            x_pct = pos.x() / screen.width() if screen.width() > 0 else 0.8
+            y_pct = pos.y() / screen.height() if screen.height() > 0 else 0.05
+            
+            # Clamp values between 0 and 1
+            x_pct = max(0.0, min(1.0, x_pct))
+            y_pct = max(0.0, min(1.0, y_pct))
+            
+            print(f"Saving position: {x_pct:.2%}, {y_pct:.2%}")  # Debug
+            self.settings.set("overlay_custom_x_pct", x_pct)
+            self.settings.set("overlay_custom_y_pct", y_pct)
             self.settings.save()
             
-            # Exit edit mode
+            # Exit edit mode and restore click-through
             self.edit_mode = False
-            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)  # Make non-clickable
+            
+            # Restore original window flags
+            self.setWindowFlags(self.base_flags)
+            
+            # Restore attributes
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
             self.drag_position = None
+            
+            # Restart the top timer
+            self.top_timer.start(500)
+            
+            # Restore normal appearance
+            self.show()  # Need to show again after changing flags
             self.update_battery(self.controller_count, self.battery_levels)
+            print("Edit mode exited")  # Debug
             event.accept()
+        else:
+            event.ignore()
+    
+    def force_to_top(self):
+        """Force window to stay on top, even over fullscreen applications"""
+        if not self.isVisible() or self.edit_mode:
+            return
+        
+        # Windows-specific: Use win32 API to set HWND_TOPMOST
+        if platform.system() == 'Windows':
+            try:
+                import ctypes
+                
+                # Constants
+                HWND_TOPMOST = -1
+                SWP_NOMOVE = 0x0002
+                SWP_NOSIZE = 0x0001
+                SWP_NOACTIVATE = 0x0010
+                SWP_SHOWWINDOW = 0x0040
+                SWP_NOOWNERZORDER = 0x0200
+                
+                # Extended window styles
+                GWL_EXSTYLE = -20
+                WS_EX_TOPMOST = 0x00000008
+                WS_EX_LAYERED = 0x00080000
+                WS_EX_TRANSPARENT = 0x00000020
+                WS_EX_NOACTIVATE = 0x08000000
+                
+                # Get window handle
+                hwnd = int(self.winId())
+                
+                # Set extended window style
+                current_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                new_style = current_style | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
+                
+                # SetWindowPos to make it topmost
+                ctypes.windll.user32.SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
+                )
+            except Exception as e:
+                pass  # Silently fail if win32 is not available
+        else:
+            # Fallback for other platforms
+            self.raise_()
 
 
 class SettingsDialog(QDialog):
