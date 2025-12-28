@@ -93,6 +93,70 @@ class DualSenseController(ControllerBase):
         return (battery_percent, wireless)
 
 
+class DualShock4Controller(ControllerBase):
+    """PS4 DualShock 4 Controller"""
+    
+    VENDOR_ID = 0x054C
+    PRODUCT_ID_V1 = 0x05C4  # Original DualShock 4
+    PRODUCT_ID_V2 = 0x09CC  # DualShock 4 v2
+    
+    @property
+    def name(self):
+        return "PS4 DualShock 4"
+    
+    def matches(self, device_info):
+        """Check if device is a DualShock 4 controller"""
+        return (device_info['vendor_id'] == self.VENDOR_ID and 
+                device_info['product_id'] in [self.PRODUCT_ID_V1, self.PRODUCT_ID_V2])
+    
+    def read_battery(self, device_info):
+        """Read battery level from DualShock 4 controller
+        
+        Returns:
+            tuple: (battery_percent, is_wireless) or (None, None) on error
+        """
+        battery_percent = None
+        wireless = False
+        
+        try:
+            device = hid.device()
+            device.open_path(device_info['path'])
+            
+            try:
+                data = device.read(64, timeout_ms=100)
+                if data and len(data) >= 12:
+                    report_id = data[0]
+                    
+                    # DualShock 4 report structure:
+                    # USB: Report 0x01, battery at byte 12 (0-10 scale) + charging status
+                    # BT: Report 0x11, battery at byte 12
+                    
+                    if report_id == 0x11:
+                        # Bluetooth mode
+                        battery_raw = data[12]
+                        wireless = True
+                        # Scale from 0-8 to 0-100
+                        if 0 <= battery_raw <= 8:
+                            battery_percent = int((battery_raw / 8.0) * 100)
+                    elif report_id == 0x01:
+                        # USB mode
+                        battery_raw = data[12]
+                        wireless = False
+                        # Scale from 0-10 to 0-100
+                        if 0 <= battery_raw <= 10:
+                            battery_percent = battery_raw * 10
+                        
+            except Exception:
+                pass
+            finally:
+                device.close()
+                
+        except Exception:
+            pass
+        
+        return (battery_percent, wireless)
+
+
 class ControllerMonitor:
     """Monitor connected game controllers"""
     
@@ -104,8 +168,7 @@ class ControllerMonitor:
         # Register supported controllers
         self.supported_controllers = [
             DualSenseController(),
-            # Add more controllers here:
-            # DualShock4Controller(),
+            DualShock4Controller(),
         ]
     
     def find_controllers(self):

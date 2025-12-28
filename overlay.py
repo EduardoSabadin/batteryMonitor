@@ -99,8 +99,8 @@ class OverlayWindow(QWidget):
         show_bg = self.settings.get("show_background")
         
         # Get font size based on overlay_size setting
-        size_map = {0: "12pt", 1: "14pt", 2: "18pt"}  # small, medium, large
-        font_size = size_map.get(self.settings.get("overlay_size"), "14pt")
+        size_map = {0: "8pt", 1: "10pt", 2: "12pt"}  # small, medium, large
+        font_size = size_map.get(self.settings.get("overlay_size"), "10pt")
         
         # Add yellow border if in edit mode
         border_style = "border: 3px dashed yellow;" if self.edit_mode else ""

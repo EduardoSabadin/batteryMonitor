@@ -1,6 +1,7 @@
 """
-PS5 Controller Battery Monitor
+Controller Battery Monitor
 Displays battery levels of connected game controllers in system tray and overlay
+Supports PS5 DualSense and PS4 DualShock 4 controllers
 """
 import sys
 from PyQt5.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QDialog, QLabel,
@@ -189,7 +190,7 @@ class BatteryMonitorApp:
         icon = load_icon()
         
         self.tray_icon = QSystemTrayIcon(icon, self.app)
-        self.tray_icon.setToolTip("PS5 Battery Monitor")
+        self.tray_icon.setToolTip("Battery Monitor")
         
         menu = QMenu()
         

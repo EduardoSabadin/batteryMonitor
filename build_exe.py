@@ -96,7 +96,7 @@ def build_executable():
         "--hidden-import=settings"
     ])
     
-    cmd.append("ps5_battery_monitor.py")
+    cmd.append("battery_monitor.py")
     
     try:
         subprocess.check_call(cmd)
