@@ -135,14 +135,14 @@ class ControllerMonitor:
                         
                         # Check if we already have this controller
                         already_added = False
-                        for existing in self.devices:
-                            existing_path = existing['path'].decode('utf-8') if isinstance(existing['path'], bytes) else str(existing['path'])
+                        for existing_device, existing_controller in self.devices:
+                            existing_path = existing_device['path'].decode('utf-8') if isinstance(existing_device['path'], bytes) else str(existing_device['path'])
                             existing_base = existing_path.split('#')[0] if '#' in existing_path else existing_path.split('&')[0] if '&' in existing_path else existing_path
                             
                             if existing_base == base_path:
                                 # If new one is interface 3, prefer it
                                 if interface == 3:
-                                    self.devices.remove(existing)
+                                    self.devices.remove((existing_device, existing_controller))
                                     self.devices.append((device_info, controller_type))
                                 already_added = True
                                 break

@@ -59,11 +59,13 @@ class OverlayWindow(QWidget):
     
     def init_ui(self):
         """Initialize the overlay window"""
-        # Window flags for overlay
+        # Window flags for overlay - maximized for fullscreen compatibility
         self.base_flags = (
             Qt.WindowStaysOnTopHint |
             Qt.FramelessWindowHint |
             Qt.Tool |
+            Qt.WindowTransparentForInput |
+            Qt.WindowDoesNotAcceptFocus |
             Qt.X11BypassWindowManagerHint
         )
         self.setWindowFlags(self.base_flags)
@@ -77,7 +79,7 @@ class OverlayWindow(QWidget):
         # Timer to force window to top (for fullscreen)
         self.top_timer = QTimer()
         self.top_timer.timeout.connect(self.force_to_top)
-        self.top_timer.start(500)
+        self.top_timer.start(100)  # Every 100ms - aggressive for fullscreen
         
         # Layout
         layout = QVBoxLayout(self)
@@ -176,27 +178,40 @@ class OverlayWindow(QWidget):
             level = battery_levels[0]
             if level >= 0:
                 icon = get_battery_icon(level)
+                # Add thunder icon if plugged (not wireless) - using text-based symbol
+                plugged_icon = "" if (self.is_wireless and self.is_wireless[0]) else "🗲"
+                
                 if display_mode == 0:
-                    self.battery_text = f"{level}%"
+                    self.battery_text = f"{plugged_icon}{level}%".strip()
                 elif display_mode == 1:
-                    self.battery_text = f"{icon} {level}%"
+                    self.battery_text = f"{plugged_icon}{icon} {level}%".strip()
                 else:
-                    self.battery_text = icon
+                    self.battery_text = f"{plugged_icon}{icon}".strip()
             else:
                 self.battery_text = "❓"
         else:
             # Multiple controllers
             if display_mode == 2:
-                self.battery_text = " ".join([get_battery_icon(l) if l >= 0 else "❓" for l in battery_levels])
-            else:
-                parts = []
+                # Icon only mode - show icons with thunder if plugged
+                icons = []
                 for i, level in enumerate(battery_levels):
                     if level >= 0:
                         icon = get_battery_icon(level)
+                        plugged = "" if (i < len(self.is_wireless) and self.is_wireless[i]) else "🗲"
+                        icons.append(f"{plugged}{icon}".strip())
+                    else:
+                        icons.append("❓")
+                self.battery_text = " ".join(icons)
+            else:
+                parts = []
+                for i, level in enumerate(battery_levels):
+                    plugged_icon = "" if (i < len(self.is_wireless) and self.is_wireless[i]) else "🗲"
+                    if level >= 0:
+                        icon = get_battery_icon(level)
                         if display_mode == 0:
-                            parts.append(f"P{i+1}: {level}%")
+                            parts.append(f"{plugged_icon}P{i+1}: {level}%".strip())
                         else:
-                            parts.append(f"P{i+1}: {icon} {level}%")
+                            parts.append(f"{plugged_icon}P{i+1}: {icon} {level}%".strip())
                     else:
                         parts.append(f"P{i+1}: ❓")
                 self.battery_text = " | ".join(parts)
@@ -331,8 +346,12 @@ class OverlayWindow(QWidget):
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
             self.drag_position = None
             
-            self.top_timer.start(500)
+            self.top_timer.start(100)  # Restart with aggressive interval
             self.show()
+            
+            # Immediately apply force_to_top to restore fullscreen compatibility
+            QTimer.singleShot(100, self.force_to_top)
+            
             self.update_battery(self.controller_count, self.battery_levels)
             print("Edit mode exited")
             event.accept()
@@ -340,38 +359,46 @@ class OverlayWindow(QWidget):
             event.ignore()
     
     def force_to_top(self):
-        """Force window to stay on top"""
+        """Force window to stay on top, even over exclusive fullscreen"""
         if not self.isVisible() or self.edit_mode:
             return
+        
+        self.raise_()
         
         if platform.system() == 'Windows':
             try:
                 import ctypes
                 
+                # Constants
                 HWND_TOPMOST = -1
                 SWP_NOMOVE = 0x0002
                 SWP_NOSIZE = 0x0001
                 SWP_NOACTIVATE = 0x0010
                 SWP_SHOWWINDOW = 0x0040
-                SWP_NOOWNERZORDER = 0x0200
+                SWP_ASYNCWINDOWPOS = 0x4000
                 
                 GWL_EXSTYLE = -20
+                
+                # Extended styles for overlay
                 WS_EX_TOPMOST = 0x00000008
                 WS_EX_LAYERED = 0x00080000
                 WS_EX_TRANSPARENT = 0x00000020
                 WS_EX_NOACTIVATE = 0x08000000
+                WS_EX_TOOLWINDOW = 0x00000080
                 
                 hwnd = int(self.winId())
                 
-                current_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-                new_style = current_style | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
-                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
+                # Set extended styles aggressively
+                new_exstyle = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_exstyle)
                 
+                # Force to absolute topmost
                 ctypes.windll.user32.SetWindowPos(
                     hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS
                 )
-            except Exception:
-                pass
+                
+            except Exception as e:
+                pass  # Silently ignore errors
         else:
             self.raise_()
