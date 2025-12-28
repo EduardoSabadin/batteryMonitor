@@ -9,9 +9,9 @@ dist/
 build/
 *.egg
 *.manifest
-*.spec
 
 # PyInstaller
+*.spec
 *.log
 
 # Virtual Environment
@@ -31,10 +31,17 @@ ENV/
 Thumbs.db
 desktop.ini
 
-# Settings (user-specific)
-settings.json
+# User settings file
+ps5_battery_settings.json
 
 # Build artifacts
 *.exe
 *.app
 *.dmg
+
+# Generated icons (keep source icon.png)
+icon.ico
+icon_*.png
+dualsense_icon.png
+dualsense_icon.ico
+temp_icon_*.png

@@ -89,6 +89,13 @@ def build_executable():
     if os.path.exists("icon.png"):
         cmd.append("--add-data=icon.png;.")
     
+    # Add hidden imports for modular structure
+    cmd.extend([
+        "--hidden-import=controllers",
+        "--hidden-import=overlay",
+        "--hidden-import=settings"
+    ])
+    
     cmd.append("ps5_battery_monitor.py")
     
     try:
