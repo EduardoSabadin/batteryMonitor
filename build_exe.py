@@ -6,6 +6,32 @@ import sys
 import subprocess
 import shutil
 
+
+def prepare_icon():
+    """Prepare icon file for the executable"""
+    # Check if icon.png exists
+    if os.path.exists("icon.png"):
+        print("✓ Icon file found: icon.png")
+        
+        # Try to convert to .ico using PIL if available
+        try:
+            from PIL import Image
+            print("Converting icon.png to icon.ico...")
+            img = Image.open("icon.png")
+            img.save("icon.ico", format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+            print("✓ Icon converted to .ico format")
+            return "icon.ico"
+        except ImportError:
+            print("⚠ PIL not available, using PNG icon")
+            print("  For better results, install: pip install pillow")
+            return "icon.png"
+        except Exception as e:
+            print(f"⚠ Could not convert icon: {e}")
+            return "icon.png"
+    else:
+        print("⚠ No icon.png file found")
+        return None
+
 def check_pyinstaller():
     """Check if PyInstaller is installed"""
     try:
@@ -42,6 +68,9 @@ def build_executable():
     print("\nBuilding executable...")
     print("-" * 60)
     
+    # Prepare icon file
+    icon_file = prepare_icon()
+    
     # PyInstaller command (using Python module to avoid PATH issues)
     cmd = [
         sys.executable,                 # Python executable
@@ -49,10 +78,18 @@ def build_executable():
         "--onefile",                    # Single executable file
         "--windowed",                   # No console window
         "--name=PS5BatteryMonitor",     # Output name
-        "--icon=NONE",                  # No icon (you can add one later)
         "--clean",                      # Clean cache
-        "ps5_battery_monitor.py"
     ]
+    
+    # Add icon if available
+    if icon_file:
+        cmd.append(f"--icon={icon_file}")
+    
+    # Add data file to include icon.png in the bundle
+    if os.path.exists("icon.png"):
+        cmd.append("--add-data=icon.png;.")
+    
+    cmd.append("ps5_battery_monitor.py")
     
     try:
         subprocess.check_call(cmd)

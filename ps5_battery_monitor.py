@@ -15,6 +15,28 @@ from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QFont
 from settings import Settings, CONTROLLER_COLORS, get_battery_icon
 
 
+def load_icon():
+    """Load the application icon from icon.png"""
+    # Handle PyInstaller bundled path
+    if getattr(sys, 'frozen', False):
+        # Running as compiled executable
+        base_path = sys._MEIPASS
+    else:
+        # Running as script
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    
+    icon_path = os.path.join(base_path, "icon.png")
+    
+    if os.path.exists(icon_path):
+        return QIcon(icon_path)
+    else:
+        # Fallback: create a simple icon if file not found
+        print(f"Warning: icon.png not found at {icon_path}")
+        pixmap = QPixmap(64, 64)
+        pixmap.fill(QColor(0, 120, 215))
+        return QIcon(pixmap)
+
+
 class PS5ControllerMonitor:
     """Monitor PS5 controller battery levels"""
     
@@ -701,6 +723,11 @@ class BatteryMonitorApp:
     
     def __init__(self):
         self.app = QApplication(sys.argv)
+        
+        # Set application icon
+        app_icon = load_icon()
+        self.app.setWindowIcon(app_icon)
+        
         self.settings = Settings()
         self.monitor = PS5ControllerMonitor()
         
@@ -723,19 +750,8 @@ class BatteryMonitorApp:
     
     def create_tray_icon(self):
         """Create system tray icon with menu"""
-        # Create a simple icon (colored square)
-        pixmap = QPixmap(64, 64)
-        pixmap.fill(QColor(0, 0, 0, 0))
-        
-        painter = QPainter(pixmap)
-        painter.setBrush(QColor(0, 120, 215))
-        painter.setPen(Qt.NoPen)
-        painter.drawEllipse(8, 8, 48, 48)
-        painter.setBrush(QColor(255, 255, 255))
-        painter.drawEllipse(20, 20, 24, 24)
-        painter.end()
-        
-        icon = QIcon(pixmap)
+        # Load application icon
+        icon = load_icon()
         
         self.tray_icon = QSystemTrayIcon(icon, self.app)
         self.tray_icon.setToolTip("PS5 Battery Monitor")
