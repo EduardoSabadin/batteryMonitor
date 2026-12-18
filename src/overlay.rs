@@ -106,6 +106,10 @@ fn chip(ui: &mut egui::Ui, c: &Controller, index: usize, many: bool, cfg: &Confi
 }
 
 pub fn level_color(c: &Controller, threshold: u8) -> Color32 {
+    // Plugged in and taking (or done taking) charge: nothing to worry about.
+    if matches!(c.charge, Charge::Charging | Charge::Full) {
+        return GREEN;
+    }
     match c.percent {
         None => Color32::GRAY,
         Some(p) if p <= threshold => RED,
@@ -172,4 +176,31 @@ fn bolt(painter: &egui::Painter, r: Rect, fill: Color32) {
 /// stays valid on every platform.
 pub fn window_size(content: Vec2) -> Vec2 {
     vec2(content.x.ceil().max(1.0), content.y.ceil().max(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Connection, Family};
+
+    fn pad(percent: u8, charge: Charge) -> Controller {
+        Controller {
+            key: "k".into(),
+            name: "Pad".into(),
+            family: Family::DualSense,
+            connection: Connection::Wireless,
+            percent: Some(percent),
+            approximate: false,
+            charge,
+            source: "test",
+        }
+    }
+
+    #[test]
+    fn charging_is_green_whatever_the_level() {
+        assert_eq!(level_color(&pad(15, Charge::Discharging), 20), RED);
+        assert_eq!(level_color(&pad(15, Charge::Charging), 20), GREEN);
+        assert_eq!(level_color(&pad(45, Charge::Discharging), 20), AMBER);
+        assert_eq!(level_color(&pad(100, Charge::Full), 20), GREEN);
+    }
 }
