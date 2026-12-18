@@ -1,0 +1,41 @@
+[package]
+name = "battery-monitor"
+version = "2.0.0"
+edition = "2024"
+description = "Battery overlay and tray icon for PlayStation, Xbox and other game controllers"
+license = "MIT"
+default-run = "battery-monitor"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+directories = "6"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+png = "0.18"
+notify-rust = "4"
+auto-launch = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+hidapi = { version = "2.6", default-features = false, features = ["linux-native"] }
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.28"
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+raw-window-handle = "0.6"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"

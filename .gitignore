@@ -1,47 +1,9 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-*.egg-info/
-dist/
-build/
-*.egg
-*.manifest
+/target
 
-# PyInstaller
-*.spec
-*.log
-
-# Virtual Environment
-venv/
-env/
-ENV/
-
-# IDE
+# Editors / OS
 .vscode/
 .idea/
 *.swp
-*.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
-desktop.ini
-
-# User settings file
-ps5_battery_settings.json
-
-# Build artifacts
-*.exe
-*.app
-*.dmg
-
-# Generated icons (keep source icon.png)
-icon.ico
-icon_*.png
-dualsense_icon.png
-dualsense_icon.ico
-temp_icon_*.png

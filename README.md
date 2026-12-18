@@ -1,204 +1,106 @@
-# PS5 Controller Battery Monitor
+# Battery Monitor
 
-A lightweight system tray application that displays the battery level of connected PS5 DualSense controllers.
+A small always-on-top overlay and tray icon that shows the battery level of your game controllers.
+It works on Linux and Windows and is written in Rust.
 
-## Features
+- **Supported controllers:** PS5 DualSense and DualSense Edge, PS4 DualShock 4, and Xbox controllers.
+  On Linux it also shows any other gamepad whose kernel driver reports a battery, such as the Switch Pro controller or Joy-Cons.
+- **Overlay:** transparent and click-through. You can drag it anywhere, and it grows away from the nearest screen edge.
+- **Indicators:** a battery icon and/or percentage, a charging bolt, and colors by level. With several pads it labels them P1, P2… or by model.
+- **Low-battery alerts:** the overlay blinks and you get a desktop notification. A reminder repeats every 5 minutes.
+- **Auto-hide:** the window is unmapped when no controller is connected, so it doesn't interfere with fullscreen games.
+- **Start with the system:** a toggle in Settings.
+- **Light on resources:** it does nothing between polls (every 5 s by default) and only repaints when something changes.
 
-- 🎮 **System Tray Icon**: Minimal interface with system tray integration
-- 📊 **Battery Overlay**: Small, always-on-top display showing battery percentage in the top-right corner
-- 🎯 **Fullscreen Compatible**: Overlay appears even over fullscreen games
-- 🔄 **Auto-Update**: Battery levels refresh every 2 seconds
-- 💻 **Cross-Platform**: Works on Windows and Linux
+## Install
 
-## Requirements
-
-- Python 3.7+
-- PyQt5
-- hidapi
-
-## Installation
-
-1. Install Python dependencies:
+You need a [Rust toolchain](https://rustup.rs).
 
 ```bash
-pip install -r requirements.txt
+cargo install --path .        # installs ~/.cargo/bin/battery-monitor
+battery-monitor
 ```
 
-### Windows-Specific Setup
+Or run `cargo build --release` and use `target/release/battery-monitor` (`.exe` on Windows).
+The binary is self-contained: copy it anywhere.
 
-On Windows, you may need to install the hidapi backend:
+### Linux notes
 
-```bash
-pip install hidapi
-```
+- The tray icon uses StatusNotifierItem. Cinnamon, KDE, XFCE and most panels support it.
+  GNOME needs the *AppIndicator* extension.
+  If there is no tray, the settings window opens at startup instead.
+- **Xbox over Bluetooth:** the stock kernel driver does not report the battery. Install [xpadneo](https://github.com/atar-axis/xpadneo) to get it.
+  Over USB, Xbox pads are on the cable, so there is no battery to show.
+- The overlay targets X11. On Wayland, window position and always-on-top are up to the compositor.
+- No udev rules are needed: batteries are read from `/sys/class/power_supply`.
 
-### Linux-Specific Setup
+### Windows notes
 
-On Linux, you may need to install additional system packages:
-
-```bash
-# Ubuntu/Debian
-sudo apt-get install libhidapi-hidraw0 libhidapi-libusb0
-
-# Fedora
-sudo dnf install hidapi
-
-# Arch
-sudo pacman -S hidapi
-```
-
-You may also need to add udev rules for PS5 controller access:
-
-```bash
-sudo nano /etc/udev/rules.d/99-ps5-controller.rules
-```
-
-Add this line:
-```
-KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ce6", MODE="0666"
-```
-
-Then reload udev rules:
-```bash
-sudo udevadm control --reload-rules
-sudo udevadm trigger
-```
+- PlayStation pads are read over HID and Xbox pads through XInput.
+- XInput only reports four coarse levels, shown as `~25%`, `~60%`, etc. Wired XInput devices are skipped (see [xinput.rs](src/devices/xinput.rs)).
+- Exclusive-fullscreen games draw over every window. Use borderless/windowed fullscreen to see the overlay.
 
 ## Usage
 
-### Running on Windows (Recommended)
+Right-click the tray icon for *Show overlay*, *Settings…*, *Move overlay*, *Refresh now* and *Quit*.
+Left-click it to open the settings.
 
-This application should be run using **Windows Python**, not from WSL:
+To move the overlay, choose *Move overlay*, drag it, then double-click or right-click it to save.
 
-1. Install Python for Windows from [python.org](https://www.python.org/downloads/)
-2. Open **PowerShell** or **Command Prompt** (not WSL/Ubuntu terminal)
-3. Navigate to your project folder:
-   ```cmd
-   cd "C:\workspace\Nova pasta"
-   ```
-4. Install dependencies:
-   ```cmd
-   py -m pip install -r requirements.txt
-   ```
-5. Run the application:
-   ```cmd
-   py ps5_battery_monitor.py
-   ```
+Settings are saved to `~/.config/battery-monitor/config.toml` on Linux, or `%APPDATA%\battery-monitor\config\config.toml` on Windows.
 
-### Running on Native Linux
-
-If you're on a native Linux system (not WSL):
+The command line is useful for checking what is detected:
 
 ```bash
-python3 ps5_battery_monitor.py
+battery-monitor --list              # print connected controllers and exit
+battery-monitor --watch             # keep printing every poll interval
+battery-monitor --list -b hid       # use only one backend
+RUST_LOG=debug battery-monitor      # diagnostics
 ```
 
-### Running in WSL (Advanced)
+## How it works
 
-If you need to run from WSL, you'll need an X server:
-
-1. Install [VcXsrv](https://sourceforge.net/projects/vcxsrv/) or X410 on Windows
-2. Launch the X server
-3. In WSL, set the DISPLAY variable:
-   ```bash
-   export DISPLAY=:0
-   ```
-4. Then run:
-   ```bash
-   python3 ps5_battery_monitor.py
-   ```
-
-**Note**: For best performance and compatibility on Windows, always use Windows Python directly.
-
-The application will:
-1. Start minimized to the system tray
-2. Display a battery overlay in the top-right corner of your screen
-3. Update the battery level automatically every 2 seconds
-
-### System Tray Menu
-
-Right-click the system tray icon to access:
-- **Hide/Show Overlay**: Toggle the battery overlay visibility
-- **Refresh Now**: Manually refresh battery levels
-- **Exit**: Close the application
-
-## Features Details
-
-### Overlay Display
-
-- Shows battery percentage for connected PS5 controllers
-- Positioned in the top-right corner with a small margin
-- Semi-transparent background for minimal visual interference
-- Always stays on top, even over fullscreen applications and games
-- Click-through enabled (won't interfere with mouse clicks)
-
-### Multiple Controllers
-
-If multiple PS5 controllers are connected, the overlay will show:
 ```
-🎮 P1: 85% | P2: 92%
+src/
+  main.rs            CLI and startup
+  app.rs             overlay window, edit mode, wiring
+  overlay.rs         overlay drawing (battery glyph, colors)
+  settings.rs        settings window
+  alerts.rs          low-battery blink/notification logic
+  config.rs          TOML settings
+  model.rs           Controller / Family / Charge / Connection
+  tray/              tray icon (ksni on Linux, tray-icon on Windows)
+  devices/
+    mod.rs           Backend trait, Scanner (dedupe), Monitor thread
+    catalog.rs       known controllers by USB vendor/product id
+    sysfs.rs         Linux: kernel power_supply batteries
+    xinput.rs        Windows: XInput
+    hid/             raw HID reports (DualSense, DualShock 4)
 ```
 
-### Battery Status
+A **backend** is one way of asking the OS about controllers.
+The scanner runs the enabled backends in priority order. It drops any controller that an earlier backend already reported, matching them by Bluetooth MAC or serial number.
 
-- **Connected**: Shows percentage (0-100%)
-- **No Controller**: Displays "No Controller"
-- **Unknown**: Shows "--" if battery level cannot be read
+| Backend  | Platform | Default | Notes |
+|----------|----------|---------|-------|
+| `sysfs`  | Linux    | yes     | Uses the batteries the kernel drivers already decode. Needs no permissions. |
+| `hid`    | both     | Windows | Parses input reports. On Linux it needs read access to `/dev/hidraw*`. |
+| `xinput` | Windows  | yes     | Xbox and other XInput pads. |
 
-## Troubleshooting
+## Adding a controller
 
-### Windows
+1. **The OS already reports its battery.** This is the case for any Linux driver that creates a `power_supply`, and for XInput on Windows.
+   Add a line to [`catalog.rs`](src/devices/catalog.rs) so it gets a proper name and label.
+   On Linux an unknown pad still shows up as long as it has a joystick device.
+2. **The battery must be read from raw HID reports.**
+   1. Add a module in [`devices/hid/`](src/devices/hid/) that implements `HidDriver`.
+      It needs `matches(vid, pid)`, `parse(report)`, and optionally `enable_full_reports`.
+   2. Register the module in `DRIVERS` and add its vendor to `VENDORS`.
+   3. Keep `parse` a pure function over the report bytes and unit-test it with captured reports, like [`dualsense.rs`](src/devices/hid/dualsense.rs).
+3. **The controller needs a whole new API** (for example Bluetooth LE GATT). Implement the `Backend` trait and register it in `devices/mod.rs`.
 
-- Ensure the PS5 controller is connected via Bluetooth or USB
-- The application needs to be running with normal user privileges (no admin required)
-- If battery level shows as "--", try reconnecting the controller
-
-### Linux
-
-- Make sure you have the proper udev rules (see Linux-Specific Setup)
-- Run with `sudo python ps5_battery_monitor.py` if you encounter permission errors
-- Some desktop environments might not support system tray icons (use a tray extension)
-
-### Battery Reading Issues
-
-The PS5 DualSense controller battery reading can vary based on:
-- Connection method (Bluetooth vs USB)
-- Controller firmware version
-- OS drivers
-
-If you consistently get "--" for battery:
-1. Try connecting via USB instead of Bluetooth (or vice versa)
-2. Update your controller firmware via PS5 console
-3. Check if the controller is properly paired
-
-## Technical Details
-
-### Battery Data Source
-
-The application reads battery data from the PS5 DualSense controller using the HID API:
-- **Vendor ID**: 0x054C (Sony)
-- **Product ID**: 0x0CE6 (DualSense)
-- Battery level is extracted from HID feature reports or input reports
-
-### Overlay Implementation
-
-The overlay uses PyQt5 with:
-- `Qt.WindowStaysOnTopHint`: Keeps window above all others
-- `Qt.FramelessWindowHint`: Removes window decorations
-- `Qt.WindowTransparentForInput`: Makes overlay click-through
-- `Qt.WA_TranslucentBackground`: Enables transparency
-
-## Known Limitations
-
-- Battery reading accuracy may vary (typically ±5%)
-- Some controller states (charging, charging complete) might not be detected
-- The overlay may not appear over some anti-cheat protected games
-- On Linux, system tray support depends on desktop environment
+Run `cargo test` for the report parsers and logic, and `battery-monitor --list -b <backend>` to try a backend on real hardware.
 
 ## License
 
-This is a free and open-source project. Feel free to modify and distribute.
-
-## Contributing
-
-Suggestions and improvements are welcome!
+MIT
