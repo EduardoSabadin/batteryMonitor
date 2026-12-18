@@ -6,6 +6,7 @@ mod app;
 mod config;
 mod devices;
 mod model;
+mod monitors;
 mod overlay;
 mod settings;
 mod tray;

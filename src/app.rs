@@ -5,12 +5,13 @@
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Pos2, Vec2, ViewportCommand, pos2, vec2};
+use eframe::egui::{self, Pos2, Rect, Vec2, ViewportCommand, pos2, vec2};
 
 use crate::alerts::{self, Alerts};
 use crate::config::{Config, Position};
 use crate::devices::{Monitor, Scanner};
 use crate::model::Controller;
+use crate::monitors::{self, Monitor as Screen};
 use crate::overlay;
 use crate::settings::{self, SettingsWindow};
 use crate::tray::{Command, IconImage, Tray};
@@ -62,6 +63,10 @@ pub struct App {
     win_visible: bool,
     win_size: Vec2,
     win_pos: Option<Pos2>,
+    /// Desktop layout, refreshed when the window's monitor changes size,
+    /// on controller changes and around edits.
+    screens: Vec<Screen>,
+    screens_for: Option<Vec2>,
     #[cfg(windows)]
     last_topmost: Instant,
 }
@@ -98,6 +103,8 @@ impl App {
             win_visible: true,
             win_size: Vec2::ZERO,
             win_pos: None,
+            screens: monitors::list(),
+            screens_for: None,
             #[cfg(windows)]
             last_topmost: Instant::now(),
         }
@@ -128,26 +135,34 @@ impl App {
     }
 
     fn start_edit(&mut self, ctx: &egui::Context) {
+        self.screens = monitors::list();
         self.overlay_on = true;
         self.edit = Some(Edit::default());
         ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(false));
     }
 
-    fn finish_edit(&mut self, ctx: &egui::Context, monitor: Vec2) {
+    fn finish_edit(&mut self, ctx: &egui::Context, ppp: f32, fallback: Vec2) {
         let Some(edit) = self.edit.take() else { return };
         ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(true));
         let Some(pos) = edit.pos else { return };
+        self.screens = monitors::list();
         let size = self.win_size;
         let center = pos + size / 2.0;
-        let anchor_right = center.x > monitor.x / 2.0;
-        let anchor_bottom = center.y > monitor.y / 2.0;
+        // Position relative to the monitor the overlay was dropped on.
+        let (name, area) = match monitors::at(&self.screens, center * ppp) {
+            Some(m) => (Some(m.name.clone()), to_points(m.rect, ppp)),
+            None => (None, Rect::from_min_size(Pos2::ZERO, fallback)),
+        };
+        let anchor_right = center.x > area.center().x;
+        let anchor_bottom = center.y > area.center().y;
         let edge_x = if anchor_right { pos.x + size.x } else { pos.x };
         let edge_y = if anchor_bottom { pos.y + size.y } else { pos.y };
         self.cfg.position = Position {
+            monitor: name,
             anchor_right,
             anchor_bottom,
-            x: (edge_x / monitor.x).clamp(0.0, 1.0),
-            y: (edge_y / monitor.y).clamp(0.0, 1.0),
+            x: ((edge_x - area.min.x) / area.width()).clamp(0.0, 1.0),
+            y: ((edge_y - area.min.y) / area.height()).clamp(0.0, 1.0),
         };
         self.save();
     }
@@ -184,12 +199,25 @@ impl App {
         self.edit.is_some() || (self.overlay_on && !(self.cfg.auto_hide && self.controllers.is_empty()))
     }
 
-    /// Top-left corner for a window of `size` given the saved anchor.
-    fn anchored_pos(&self, size: Vec2, monitor: Vec2) -> Pos2 {
-        let p = self.cfg.position;
-        let x = if p.anchor_right { p.x * monitor.x - size.x } else { p.x * monitor.x };
-        let y = if p.anchor_bottom { p.y * monitor.y - size.y } else { p.y * monitor.y };
-        pos2(x.clamp(0.0, (monitor.x - size.x).max(0.0)), y.clamp(0.0, (monitor.y - size.y).max(0.0)))
+    /// The saved monitor's area in points; one monitor of `fallback` size
+    /// at the origin when the layout is unknown.
+    fn overlay_area(&self, ppp: f32, fallback: Vec2) -> Rect {
+        monitors::find(&self.screens, self.cfg.position.monitor.as_deref())
+            .map(|m| to_points(m.rect, ppp))
+            .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, fallback))
+    }
+
+    /// Top-left corner for a window of `size` given the saved anchor, kept
+    /// inside `area`.
+    fn anchored_pos(&self, size: Vec2, area: Rect) -> Pos2 {
+        let p = &self.cfg.position;
+        let (ax, ay) = (area.min.x + p.x * area.width(), area.min.y + p.y * area.height());
+        let x = if p.anchor_right { ax - size.x } else { ax };
+        let y = if p.anchor_bottom { ay - size.y } else { ay };
+        pos2(
+            x.clamp(area.min.x, (area.max.x - size.x).max(area.min.x)),
+            y.clamp(area.min.y, (area.max.y - size.y).max(area.min.y)),
+        )
     }
 
     fn show_settings(&mut self, ctx: &egui::Context) {
@@ -251,6 +279,10 @@ impl App {
     }
 }
 
+fn to_points(r: Rect, ppp: f32) -> Rect {
+    Rect::from_min_max((r.min.to_vec2() / ppp).to_pos2(), (r.max.to_vec2() / ppp).to_pos2())
+}
+
 fn settings_id() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("settings")
 }
@@ -260,6 +292,7 @@ impl eframe::App for App {
         let now = Instant::now();
         if let Some(latest) = self.updates.try_iter().last() {
             self.controllers = latest;
+            self.screens = monitors::list();
             for c in self.alerts.update(&self.controllers, &self.cfg, now) {
                 log::info!("{} low: {:?}%", c.name, c.percent);
                 if self.cfg.notify_on_low {
@@ -292,6 +325,11 @@ impl eframe::App for App {
         let now = Instant::now();
         let info = ctx.input(|i| i.viewport().clone());
         let monitor = info.monitor_size.unwrap_or(vec2(1920.0, 1080.0));
+        let ppp = ctx.pixels_per_point();
+        if self.screens_for != info.monitor_size {
+            self.screens = monitors::list();
+            self.screens_for = info.monitor_size;
+        }
 
         let size = if self.should_show_overlay() {
             let view = overlay::View {
@@ -305,23 +343,41 @@ impl eframe::App for App {
             let actual = info.outer_rect.map(|r| r.min).or(self.win_pos);
             if let Some(edit) = &mut self.edit {
                 // Until the first drag the window follows the saved anchor.
-                // While dragging, keep the grabbed point under the pointer:
-                // computed from where the window really is, so it self-corrects
-                // when the window manager lags behind our move requests.
-                if resp.drag_started() {
-                    edit.grab = resp.interact_pointer_pos();
-                }
-                if resp.dragged()
-                    && let (Some(grab), Some(pointer), Some(actual)) =
-                        (edit.grab, ctx.pointer_latest_pos(), actual)
-                {
-                    edit.pos = Some(actual + (pointer - grab));
-                }
-                if resp.drag_stopped() {
-                    edit.grab = None;
+                // While dragging, keep the grabbed point under the pointer.
+                match monitors::pointer() {
+                    // Track the global pointer and button: local coordinates
+                    // lag behind our window moves, and egui ends a drag as soon
+                    // as the pointer outruns the window.
+                    Some(global) => {
+                        if edit.grab.is_none() && resp.is_pointer_button_down_on() && global.primary_down {
+                            edit.grab = ctx.input(|i| i.pointer.press_origin());
+                        }
+                        if let Some(grab) = edit.grab {
+                            edit.pos = Some((global.pos.to_vec2() / ppp).to_pos2() - grab.to_vec2());
+                            if global.primary_down {
+                                ctx.request_repaint();
+                            } else {
+                                edit.grab = None;
+                            }
+                        }
+                    }
+                    None => {
+                        if resp.drag_started() {
+                            edit.grab = resp.interact_pointer_pos();
+                        }
+                        if resp.dragged()
+                            && let (Some(grab), Some(p), Some(a)) =
+                                (edit.grab, ctx.pointer_latest_pos(), actual)
+                        {
+                            edit.pos = Some(a + (p - grab));
+                        }
+                        if resp.drag_stopped() {
+                            edit.grab = None;
+                        }
+                    }
                 }
                 if resp.double_clicked() || resp.secondary_clicked() {
-                    self.finish_edit(&ctx, monitor);
+                    self.finish_edit(&ctx, ppp, monitor);
                 }
             }
             overlay::window_size(resp.rect.size())
@@ -336,7 +392,7 @@ impl eframe::App for App {
         }
         let pos = match &self.edit {
             Some(Edit { pos: Some(p), .. }) => *p,
-            _ => self.anchored_pos(self.win_size, monitor),
+            _ => self.anchored_pos(self.win_size, self.overlay_area(ppp, monitor)),
         };
         if self.win_pos.is_none_or(|p| (p - pos).length() > 0.5) {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));

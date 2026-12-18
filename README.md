@@ -21,7 +21,15 @@ cargo install --path .        # installs ~/.cargo/bin/battery-monitor
 battery-monitor
 ```
 
-Or run `cargo build --release` and use `target/release/battery-monitor` (`.exe` on Windows).
+Or use the build script on Linux:
+
+```bash
+./build.sh                    # release build: target/release/battery-monitor
+./build.sh -c -i -r           # check + install to ~/.local/bin (with menu entry) + restart it
+./build.sh -w                 # also cross-build the Windows .exe (needs: sudo apt install mingw-w64)
+```
+
+On Windows, `cargo build --release` produces `target\release\battery-monitor.exe`.
 The binary is self-contained: copy it anywhere.
 
 ### Linux notes
@@ -46,6 +54,7 @@ Right-click the tray icon for *Show overlay*, *Settings…*, *Move overlay*, *Re
 Left-click it to open the settings.
 
 To move the overlay, choose *Move overlay*, drag it, then double-click or right-click it to save.
+You can drag it to any monitor. It remembers the monitor by name and falls back to the primary monitor when that one is unplugged.
 
 Settings are saved to `~/.config/battery-monitor/config.toml` on Linux, or `%APPDATA%\battery-monitor\config\config.toml` on Windows.
 
@@ -69,6 +78,7 @@ src/
   alerts.rs          low-battery blink/notification logic
   config.rs          TOML settings
   model.rs           Controller / Family / Charge / Connection
+  monitors.rs        monitor layout and global pointer (RandR / Win32)
   tray/              tray icon (ksni on Linux, tray-icon on Windows)
   devices/
     mod.rs           Backend trait, Scanner (dedupe), Monitor thread

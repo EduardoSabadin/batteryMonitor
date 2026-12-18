@@ -131,7 +131,7 @@ impl SettingsWindow {
         ui.separator();
         ui.horizontal(|ui| {
             if ui.button("Reset to defaults").clicked() {
-                *cfg = Config { position: cfg.position, ..Config::default() };
+                *cfg = Config { position: cfg.position.clone(), ..Config::default() };
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Close").clicked() {

@@ -31,12 +31,14 @@ pub enum Layout {
     Vertical,
 }
 
-/// Where the overlay sits, as fractions of the monitor so it survives
+/// Where the overlay sits, as fractions of a monitor so it survives
 /// resolution changes. The anchor is the corner nearest to where the user
 /// dropped it, so the overlay grows away from the screen edge.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Position {
+    /// Monitor name (e.g. "HDMI-0"); the primary monitor when unset or unplugged.
+    pub monitor: Option<String>,
     pub anchor_right: bool,
     pub anchor_bottom: bool,
     /// Fraction of the monitor width of the anchored edge.
@@ -47,7 +49,7 @@ pub struct Position {
 
 impl Default for Position {
     fn default() -> Self {
-        Self { anchor_right: true, anchor_bottom: false, x: 0.99, y: 0.015 }
+        Self { monitor: None, anchor_right: true, anchor_bottom: false, x: 0.99, y: 0.015 }
     }
 }
 
