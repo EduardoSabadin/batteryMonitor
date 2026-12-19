@@ -39,7 +39,8 @@ The binary is self-contained: copy it anywhere.
   If there is no tray, the settings window opens at startup instead.
 - **Xbox over Bluetooth:** the stock kernel driver does not report the battery. Install [xpadneo](https://github.com/atar-axis/xpadneo) to get it.
   Over USB, Xbox pads are on the cable, so there is no battery to show.
-- The overlay targets X11. On Wayland, window position and always-on-top are up to the compositor.
+- The overlay needs X11. In a Wayland session it runs through XWayland, where it can place itself and stay on top.
+  Set `BATTERY_MONITOR_WAYLAND=1` to force the native Wayland backend (position and always-on-top are then up to the compositor).
 - No udev rules are needed: batteries are read from `/sys/class/power_supply`.
 
 ### Windows notes

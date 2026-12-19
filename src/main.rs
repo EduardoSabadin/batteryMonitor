@@ -47,6 +47,8 @@ fn main() -> ExitCode {
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    #[cfg(target_os = "linux")]
+    prefer_x11();
 
     let mut mode = Mode::Gui;
     let mut backends: Vec<String> = Vec::new();
@@ -82,7 +84,7 @@ fn main() -> ExitCode {
     match mode {
         Mode::List => print_controllers(&mut scanner),
         Mode::Watch => loop {
-            print_controllers(&mut scanner);
+            let _ = print_controllers(&mut scanner);
             println!();
             std::thread::sleep(Duration::from_secs(cfg.poll_interval_secs));
         },
@@ -104,6 +106,23 @@ fn print_controllers(scanner: &mut Scanner) -> ExitCode {
         println!("{c}");
     }
     ExitCode::SUCCESS
+}
+
+/// The overlay needs things Wayland does not let a client do: choose its own
+/// position, stay above other windows, stay out of the window manager
+/// (override-redirect) and read the global pointer. Under XWayland all of
+/// that works, so prefer it whenever an X server is available. Set
+/// `BATTERY_MONITOR_WAYLAND=1` to keep the native Wayland backend.
+#[cfg(target_os = "linux")]
+fn prefer_x11() {
+    let has_x = std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty());
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let opt_out = std::env::var_os("BATTERY_MONITOR_WAYLAND").is_some_and(|v| v != "0");
+    if has_x && has_wayland && !opt_out {
+        log::info!("Wayland session: using XWayland for the overlay");
+        // SAFETY: called from main before any other thread is started.
+        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+    }
 }
 
 fn run_gui(cfg: Config, scanner: Scanner) -> ExitCode {
